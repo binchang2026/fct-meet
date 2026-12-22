@@ -17,6 +17,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .top{display:grid;grid-template-columns:1fr 2fr;gap:8px;min-height:0}
 .goal{background:linear-gradient(135deg,#2a2110,#141210);border:1px solid var(--gold2);border-radius:14px;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
 .goal a{color:var(--gold);text-decoration:none;font-size:12px;font-weight:800}
+.gl{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pres{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:800;color:var(--dim);white-space:nowrap}
+.pres i{width:10px;height:10px;border-radius:50%;background:#555}
+.pres.on{color:#7dffb5}.pres.on i{background:#3fbf7f;box-shadow:0 0 10px #3fbf7f}
 .goal input{background:none;border:0;border-bottom:1px dashed var(--gold2);font:900 clamp(15px,2vw,22px) "Noto Sans TC";width:100%;outline:0}
 .goal small{color:var(--dim);font-size:11px}
 .rail{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:repeat(4,1fr);align-items:center;padding:0 6px}
@@ -73,17 +77,15 @@ textarea{width:100%;height:100%;background:#0e0e11;border:1px solid var(--line);
 .fs .mid{position:fixed;inset:0;z-index:9;background:var(--bg);padding:8px}
 .tabs{display:none}
 @media(max-width:760px){
-  .mid,.mid.wide{grid-template-columns:1fr}
-  .mid>*{display:none}.mid>.show{display:grid}.mid>.video.show{display:block}
-  .tabs{display:flex;position:absolute;right:52px;top:8px;gap:4px;z-index:3}
-  .tabs button{border:1px solid var(--line);background:#0e0e11;border-radius:8px;height:32px;padding:0 8px;font-size:13px}
+  .mid,.mid.wide,.mid.share{grid-template-columns:1fr;grid-template-rows:minmax(120px,36%) 1fr}
+  .mid.share{grid-template-rows:58% 1fr}
   .goal small{display:none}
 }
 </style>
 </head>
 <body>
 <header class="top">
-  <div class="goal"><a href="index.html">← 首頁</a><input id="title" placeholder="會議主題" maxlength="40"><small>終點：講完就有一份會議紀錄</small></div>
+  <div class="goal"><div class="gl"><a href="index.html">← 首頁</a><span class="pres" id="pres"><i></i><span id="presT">等待對方</span></span></div><input id="title" placeholder="會議主題" maxlength="40"><small>終點：講完就有一份會議紀錄</small></div>
   <nav class="rail">
     <button class="st" data-s="1"><i>1</i><span>🔗 連線</span></button>
     <button class="st" data-s="2"><i>2</i><span>🎙 記錄</span></button>
@@ -203,14 +205,17 @@ let peer,conn,localStream=null,role='host',remoteId=null,screenStream=null,scree
 function setStatus(t,ok){$('status').textContent=t;$('status').classList.toggle('ok',!!ok)}
 function send(o){if(conn&&conn.open)try{conn.send(o)}catch(e){}}
 function showRemote(s){$('remote').srcObject=s;$('wait').style.display='none';setStatus('已連線',true)}
+let lastSeen=0,peerName='對方';
+function setPres(on){$('pres').classList.toggle('on',on);$('presT').textContent=on?peerName+' 在線':(lastSeen?peerName+' 離線':'等待對方');document.title=(on?'🟢 '+peerName+' 在線':'⚪ '+(lastSeen?'對方離線':'等待對方'))+'｜會議室'}
+setInterval(()=>{if(conn&&conn.open)send({k:'ping',n:who()});if(lastSeen&&Date.now()-lastSeen>15000&&$('pres').classList.contains('on')){setPres(false);setStatus('對方連線中斷，等待恢復')}},5000);
 function setupConn(c){conn=c;remoteId=c.peer;
-  c.on('open',()=>{setStatus('已連線',true);$('wait').style.display='none';send({k:'title',v:M.title});if(recording)send({k:'rec',v:1})});
-  c.on('data',d=>{if(!d||!d.k)return;
+  c.on('open',()=>{lastSeen=Date.now();setPres(true);send({k:'ping',n:who()});setStatus('已連線',true);$('wait').style.display='none';send({k:'title',v:M.title});if(recording)send({k:'rec',v:1})});
+  c.on('data',d=>{if(!d||!d.k)return;lastSeen=Date.now();if(d.n)peerName=String(d.n).slice(0,12);if(!$('pres').classList.contains('on')){setPres(true);setStatus('已連線',true)}else if(d.k==='ping')$('presT').textContent=peerName+' 在線';
     if(d.k==='line'&&d.v){addLine({t:+d.v.t||Date.now(),n:String(d.v.n||'對方').slice(0,12),x:String(d.v.x||'').slice(0,2000),me:false})}
     if(d.k==='title'&&!M.title){M.title=String(d.v||'').slice(0,40);$('title').value=M.title;save()}
     if(d.k==='screen'&&!d.v)hideScreen();
     if(d.k==='rec'&&!recording)setStatus('對方已開始記錄，你也按「開始記錄」',true)});
-  c.on('close',()=>{hideScreen();stopShare(true);setStatus('對方離開了');$('wait').style.display='grid';$('remote').srcObject=null});
+  c.on('close',()=>{setPres(false);hideScreen();stopShare(true);setStatus('對方離開了');$('wait').style.display='grid';$('remote').srcObject=null});
 }
 function onCall(call){
   if(call.metadata&&call.metadata.screen){call.answer();call.on('stream',showScreen)}
